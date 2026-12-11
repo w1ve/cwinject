@@ -1,0 +1,208 @@
+// CW Inject by W1VE - window logic.
+// Tabs are handled by the small inline script in index.html, so they keep
+// working even if the Tauri bridge is not ready yet.
+
+(function () {
+  "use strict";
+
+  var T = window.__TAURI__ || {};
+  var core = T.core || {};
+  var internals = window.__TAURI_INTERNALS__ || {};
+
+  var invoke = core.invoke
+    ? core.invoke.bind(core)
+    : internals.invoke
+    ? internals.invoke.bind(internals)
+    : null;
+
+  function listen(event, handler) {
+    if (T.event && T.event.listen) return T.event.listen(event, handler);
+    if (internals.invoke && internals.transformCallback) {
+      var id = internals.transformCallback(function (e) {
+        handler({ payload: e.payload });
+      });
+      return internals.invoke("plugin:event|listen", {
+        event: event,
+        target: { kind: "Any" },
+        handler: id,
+      });
+    }
+    return Promise.resolve(function () {});
+  }
+
+  var $ = function (id) {
+    return document.getElementById(id);
+  };
+  var ports = { radio: $("radio"), cat: $("cat"), key: $("key") };
+  var running = false;
+
+  function report(text) {
+    if (!invoke) return;
+    invoke("js_report", { text: "ui: " + text }).catch(function () {});
+  }
+
+  // -------------------------------------------------------------------- log
+
+  var LOG_LINES = 2000;
+
+  function addLine(text) {
+    var box = $("log");
+    if (!box) return;
+    var atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
+    box.appendChild(document.createTextNode(text.replace(/\s+$/, "") + "\n"));
+    while (box.childNodes.length > LOG_LINES) box.removeChild(box.firstChild);
+    if (atBottom) box.scrollTop = box.scrollHeight;
+  }
+
+  $("clear").addEventListener("click", function () {
+    $("log").textContent = "";
+  });
+
+  // ------------------------------------------------------------------ ports
+
+  function fill(select, list, keep) {
+    select.textContent = "";
+    for (var i = 0; i < list.length; i++) {
+      var option = document.createElement("option");
+      option.value = list[i];
+      option.textContent = list[i];
+      select.appendChild(option);
+    }
+    if (keep && list.indexOf(keep) >= 0) select.value = keep;
+  }
+
+  function refresh() {
+    var current = {
+      radio: ports.radio.value,
+      cat: ports.cat.value,
+      key: ports.key.value,
+    };
+    return invoke("list_ports").then(function (list) {
+      return invoke("saved_ports").then(function (saved) {
+        fill(ports.radio, list, current.radio || saved[0]);
+        fill(ports.cat, list, current.cat || saved[1]);
+        fill(ports.key, list, current.key || saved[2]);
+
+        // Do not let two selectors hold the same port when another is free.
+        var used = [ports.radio.value];
+        ["cat", "key"].forEach(function (name) {
+          var select = ports[name];
+          if (used.indexOf(select.value) >= 0) {
+            var free = list.filter(function (p) {
+              return used.indexOf(p) < 0;
+            })[0];
+            if (free) select.value = free;
+          }
+          used.push(select.value);
+        });
+      });
+    });
+  }
+
+  $("refresh").addEventListener("click", function () {
+    if (!invoke) return showError("No link to the app core.");
+    refresh().catch(showError);
+  });
+
+  // ------------------------------------------------------------------ start
+
+  function setRunning(on, detail) {
+    running = on;
+    $("start").disabled = on;
+    $("stop").disabled = !on;
+    $("refresh").disabled = on;
+    ports.radio.disabled = on;
+    ports.cat.disabled = on;
+    ports.key.disabled = on;
+    var status = $("status");
+    status.classList.toggle("running", on);
+    if (!on) status.classList.remove("error");
+    if (detail) {
+      status.textContent = detail;
+    } else if (on) {
+      status.textContent =
+        "Running: radio " +
+        ports.radio.value +
+        " \u2194 " +
+        ports.cat.value +
+        "  key " +
+        ports.key.value;
+    } else {
+      status.textContent = "Idle";
+    }
+  }
+
+  function showError(e) {
+    var text = typeof e === "string" ? e : (e && e.message) || String(e);
+    $("status").textContent = text;
+    $("status").classList.add("error");
+    addLine("[" + new Date().toLocaleTimeString() + "] " + text);
+  }
+
+  $("start").addEventListener("click", function () {
+    if (!invoke) return showError("No link to the app core.");
+    invoke("start", {
+      radio: ports.radio.value,
+      cat: ports.cat.value,
+      key: ports.key.value,
+    })
+      .then(function () {
+        setRunning(true);
+      })
+      .catch(function (e) {
+        setRunning(false);
+        showError(e);
+      });
+  });
+
+  $("stop").addEventListener("click", function () {
+    if (!invoke) return showError("No link to the app core.");
+    invoke("stop")
+      .catch(showError)
+      .then(function () {
+        setRunning(false);
+      });
+  });
+
+  // ----------------------------------------------------------------- events
+
+  listen("log", function (event) {
+    addLine(String(event.payload));
+  });
+  listen("state", function (event) {
+    setRunning(Boolean(event.payload));
+  });
+
+  window.addEventListener("error", function (e) {
+    report("error: " + e.message);
+  });
+
+  // Avoid a stale "running" view after the window was hidden and shown again.
+  window.addEventListener("focus", function () {
+    if (!invoke) return;
+    invoke("is_running")
+      .then(function (on) {
+        if (on !== running) setRunning(on);
+      })
+      .catch(function () {});
+  });
+
+  (function boot() {
+    if (!invoke) {
+      setRunning(false, "No link to the app core");
+      return;
+    }
+    report(
+      "boot global=" +
+        (T.core ? "yes" : "no") +
+        " internals=" +
+        (internals.invoke ? "yes" : "no")
+    );
+    refresh().catch(showError);
+    invoke("is_running")
+      .then(function (on) {
+        setRunning(on);
+      })
+      .catch(function () {});
+  })();
+})();

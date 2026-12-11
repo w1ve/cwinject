@@ -1,0 +1,15 @@
+# Rust / Tauri build output
+/target/
+
+# Machine-specific build settings
+/.cargo/
+
+# Local helper scripts and binaries
+/install-openssh.ps1
+/backup/*.exe
+
+# Editors and OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

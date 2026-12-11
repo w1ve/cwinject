@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>CW Inject by W1VE</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo">CW</span>
+        <span class="brandname">CW Inject <span class="by">by W1VE</span></span>
+      </div>
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="why" role="tab">Why?</button>
+        <button class="tab" data-tab="setup" role="tab">Configuration/Logging</button>
+      </nav>
+    </header>
+
+    <main>
+      <section id="why" class="panel active">
+        <h1>Why this app?</h1>
+        <p class="lead">
+          Radios which support CW Keying over RTS or DTR cannot be directly keyed
+          if a Win4xxx application is running. By using VSPE or COM0COM, you
+          create virtual serial port pairs, and this will inject the appropriate
+          DTR/RTS keying into the CAT connection.
+        </p>
+
+        <figure class="diagram">
+          <svg viewBox="0 0 1000 560" role="img" aria-label="Connection diagram">
+            <defs>
+              <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5"
+                      markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#5aa9ff" />
+              </marker>
+              <marker id="ak" viewBox="0 0 10 10" refX="9" refY="5"
+                      markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#ffc24b" />
+              </marker>
+              <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5"
+                      markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#7fe3b4" />
+              </marker>
+            </defs>
+
+            <!-- RADIO -->
+            <rect x="16" y="50" width="170" height="116" rx="10" class="d-box radio" />
+            <text x="32" y="78" class="d-title">RADIO</text>
+            <text x="32" y="100" class="d-sub">Icom CI-V 94h</text>
+            <text x="32" y="122" class="d-sub">USB serial port</text>
+            <text x="32" y="148" class="d-port radio">COM3 real</text>
+
+            <!-- radio to the app, both ways -->
+            <line x1="190" y1="128" x2="352" y2="128" class="d-link radio-str"
+                  marker-start="url(#ag)" marker-end="url(#ag)" />
+            <text x="198" y="114" class="d-sub small">bi-directional COM</text>
+
+            <!-- CW Inject -->
+            <rect x="356" y="40" width="274" height="220" rx="14" class="d-box app" />
+            <text x="493" y="70" text-anchor="middle" class="d-apptitle">CW Inject</text>
+            <text x="493" y="88" text-anchor="middle" class="d-sub">by W1VE</text>
+
+            <circle cx="380" cy="128" r="5" class="dot radio" />
+            <text x="396" y="124" class="d-sub">RADIO side</text>
+            <text x="396" y="146" class="d-port radio">COM3</text>
+
+            <circle cx="380" cy="180" r="5" class="dot cat" />
+            <text x="396" y="176" class="d-sub">Win4XXX side</text>
+            <text x="396" y="198" class="d-port cat">COM1</text>
+
+            <circle cx="380" cy="232" r="5" class="dot key" />
+            <text x="396" y="228" class="d-sub">CW key in (DTR/RTS only)</text>
+            <text x="396" y="250" class="d-port key">COM2</text>
+
+            <!-- app to Win4XXX through a virtual pair -->
+            <line x1="634" y1="180" x2="788" y2="180" class="d-link cat"
+                  marker-start="url(#ab)" marker-end="url(#ab)" />
+            <text x="642" y="168" class="d-sub small">virtual pair</text>
+            <text x="642" y="200" class="d-port cat small">COM1 &#8646; COM5</text>
+
+            <!-- Win4XXX -->
+            <rect x="792" y="50" width="192" height="170" rx="10" class="d-box third" />
+            <text x="808" y="80" class="d-title">Win4XXX</text>
+            <text x="808" y="100" class="d-sub">3rd-party CAT app</text>
+            <text x="808" y="130" class="d-sub">3rd-party CAT in</text>
+            <text x="808" y="150" class="d-port cat">COM11</text>
+            <text x="808" y="180" class="d-sub">CAT from app</text>
+            <text x="808" y="200" class="d-port cat">COM5</text>
+
+            <!-- N1MM -->
+            <rect x="16" y="380" width="176" height="160" rx="10" class="d-box" />
+            <text x="32" y="408" class="d-title">N1MM</text>
+            <text x="32" y="430" class="d-sub">logger</text>
+            <text x="32" y="458" class="d-sub">CW key</text>
+            <text x="32" y="478" class="d-port key">COM6</text>
+            <text x="32" y="508" class="d-sub">CAT</text>
+            <text x="32" y="528" class="d-port cat">COM10</text>
+
+            <!-- N1MM key to the app -->
+            <path d="M 196 468 H 504 V 264" class="d-link key" marker-end="url(#ak)" />
+            <text x="208" y="456" class="d-port key small">pair &#183; COM6 &#8646; COM2</text>
+            <text x="208" y="490" class="d-sub small">DTR/RTS keying only</text>
+
+            <!-- N1MM CAT from Win4XXX -->
+            <path d="M 196 518 H 888 V 224" class="d-link cat"
+                  marker-start="url(#ab)" marker-end="url(#ab)" />
+            <text x="208" y="506" class="d-port cat small">pair &#183; COM10 &#8646; COM11</text>
+          </svg>
+          <figcaption>
+            Example port numbers &mdash; use the ports you have. The app opens the
+            real radio port (COM3) both ways. Win4XXX reaches the app through a
+            virtual pair (COM1 &#8646; COM5). N1MM keys CW through a second virtual
+            pair (COM6 &#8646; COM2), which carries DTR/RTS only. N1MM gets its CAT
+            from Win4XXX through a third pair (COM10 &#8646; COM11).
+          </figcaption>
+        </figure>
+
+        <ul class="facts">
+          <li><b>CAT</b> goes both ways, unchanged, between the radio and Win4XXX.</li>
+          <li><b>CW key</b> takes the DTR/RTS of the N1MM key port only, and copies it to the radio port.</li>
+          <li>The <b>CW key</b> port carries no data. It carries DTR/RTS only.</li>
+        </ul>
+      </section>
+
+      <section id="setup" class="panel">
+        <h1>Configuration/Logging</h1>
+        <div class="ports">
+          <label class="field" for="radio">
+            <span>Radio port</span>
+            <span class="hint">CI-V and DTR/RTS out</span>
+            <select id="radio"></select>
+          </label>
+
+          <label class="field" for="cat">
+            <span>CAT app port</span>
+            <span class="hint">CAT app side</span>
+            <select id="cat"></select>
+          </label>
+
+          <label class="field" for="key">
+            <span>CW key port</span>
+            <span class="hint">read key DTR/RTS</span>
+            <select id="key"></select>
+          </label>
+        </div>
+
+        <div class="actions">
+          <button id="refresh" class="btn">Refresh</button>
+          <button id="start" class="btn primary">Start</button>
+          <button id="stop" class="btn danger" disabled>Stop</button>
+          <span id="status" class="status">Idle</span>
+        </div>
+
+        <div class="logwrap">
+          <div class="loghead">
+            <span>Log</span>
+            <button id="clear" class="btn tiny">Clear</button>
+          </div>
+          <pre id="log" class="log"></pre>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      // Tabs work without the Tauri bridge.
+      (function () {
+        var tabs = document.querySelectorAll(".tab");
+        var panels = document.querySelectorAll(".panel");
+        function show(name) {
+          Array.prototype.forEach.call(tabs, function (t) {
+            var on = t.dataset.tab === name;
+            t.classList.toggle("active", on);
+            t.setAttribute("aria-selected", on ? "true" : "false");
+          });
+          Array.prototype.forEach.call(panels, function (p) {
+            p.classList.toggle("active", p.id === name);
+          });
+        }
+        Array.prototype.forEach.call(tabs, function (t) {
+          t.addEventListener("click", function () {
+            show(t.dataset.tab);
+          });
+        });
+      })();
+    </script>
+    <script src="app.js"></script>
+  </body>
+</html>

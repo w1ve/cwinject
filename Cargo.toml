@@ -1,0 +1,16 @@
+[package]
+name = "cw-inject"
+version = "1.0.0"
+edition = "2021"
+description = "CAT relay with DTR/RTS CW key injection for Icom radios"
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true
+panic = "abort"

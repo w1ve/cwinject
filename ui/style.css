@@ -1,0 +1,327 @@
+:root {
+  --bg: #0e1319;
+  --panel: #131a22;
+  --card: #17202b;
+  --line: #26313d;
+  --text: #e6edf5;
+  --muted: #93a1b3;
+  --blue: #5aa9ff;
+  --amber: #ffc24b;
+  --green: #4ad295;
+  --red: #ff6b6b;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 15px;
+  overflow: hidden;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+/* ---------------------------------------------------------------- top bar */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 14px 22px 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 12px;
+}
+
+.logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: #0b57d0;
+  color: #fff;
+  font-family: "Arial Black", "Segoe UI", sans-serif;
+  font-size: 15px;
+  letter-spacing: 0.5px;
+}
+
+.brandname {
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+
+.brandname .by {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.tabs {
+  display: flex;
+  gap: 6px;
+  align-self: flex-end;
+}
+
+.tab {
+  padding: 10px 18px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 9px 9px 0 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.tab:hover { color: var(--text); }
+
+.tab.active {
+  background: var(--bg);
+  border-color: var(--line);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------- layout */
+
+main {
+  flex: 1;
+  overflow: hidden;
+  display: flex;
+}
+
+.panel {
+  display: none;
+  padding: 26px 30px;
+  width: 100%;
+  overflow-y: auto;
+}
+
+.panel.active { display: block; }
+
+h1 {
+  margin: 0 0 14px;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.lead {
+  margin: 0 0 22px;
+  max-width: 960px;
+  line-height: 1.6;
+  color: #cdd8e5;
+}
+
+/* --------------------------------------------------------------- diagram */
+
+.diagram { margin: 0 0 22px; }
+
+.diagram svg {
+  width: 100%;
+  max-width: 1020px;
+  height: auto;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.diagram figcaption {
+  margin-top: 10px;
+  max-width: 900px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.d-box { fill: #141c26; stroke: var(--line); stroke-width: 1.2; }
+.d-box.pair { fill: #121a23; stroke-dasharray: 5 4; }
+.d-box.app { fill: #101a26; stroke: #35506f; }
+.d-box.radio { stroke: #35506f; }
+.d-box.third { fill: #161b22; stroke-dasharray: 4 4; }
+
+.d-apptitle { fill: #fff; font-size: 17px; font-weight: 700; }
+.d-title { fill: #e6edf5; font-size: 14px; font-weight: 600; }
+.d-sub { fill: var(--muted); font-size: 12.5px; }
+.d-sub.small { font-size: 11px; }
+.d-port { font-size: 13px; font-weight: 600; font-family: Consolas, monospace; }
+.d-port.cat { fill: var(--blue); }
+.d-port.key { fill: var(--amber); }
+.d-port.radio { fill: #7fe3b4; }
+.d-lane { font-size: 12px; letter-spacing: 0.6px; text-transform: uppercase; }
+.d-lane.cat { fill: var(--blue); }
+.d-lane.key { fill: var(--amber); }
+
+.dot { stroke: none; }
+.dot.cat { fill: var(--blue); }
+.dot.key { fill: var(--amber); }
+.dot.radio { fill: #7fe3b4; }
+
+.d-link { fill: none; stroke: #6f8195; stroke-width: 1.6; }
+.d-link.cat { stroke: var(--blue); }
+.d-link.key { stroke: var(--amber); }
+.d-link.radio-str { stroke: #7fe3b4; }
+.d-link.dashed { stroke-dasharray: 5 4; }
+
+.facts {
+  margin: 0;
+  padding-left: 20px;
+  color: #c3cfdd;
+  line-height: 1.7;
+  max-width: 900px;
+}
+
+.facts b { color: var(--text); }
+
+/* ----------------------------------------------------------------- forms */
+
+.ports {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(220px, 1fr));
+  gap: 14px 20px;
+  max-width: 900px;
+  margin-bottom: 20px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-weight: 600;
+}
+
+.field .hint {
+  margin-bottom: 4px;
+}
+
+.hint {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 12.5px;
+}
+
+select {
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #0b1219;
+  color: var(--text);
+  font: inherit;
+  font-family: Consolas, monospace;
+}
+
+select:focus, button:focus-visible {
+  outline: 2px solid #35506f;
+  outline-offset: 1px;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+  flex-wrap: wrap;
+}
+
+.btn {
+  padding: 9px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #1a2430;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.btn:hover:not(:disabled) { background: #212d3b; }
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.btn.primary {
+  background: #0b57d0;
+  border-color: #2b6fe0;
+}
+
+.btn.primary:hover:not(:disabled) { background: #1565e6; }
+
+.btn.danger {
+  background: #3a1d22;
+  border-color: #6d2f38;
+  color: #ffd9d9;
+}
+
+.btn.danger:hover:not(:disabled) { background: #4a242a; }
+
+.btn.tiny {
+  padding: 3px 10px;
+  font-size: 12.5px;
+}
+
+.status {
+  margin-left: 6px;
+  color: var(--muted);
+  font-family: Consolas, monospace;
+  font-size: 13px;
+}
+
+.status.running { color: var(--green); }
+.status.error { color: var(--red); }
+
+.logwrap {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #0a1017;
+  overflow: hidden;
+}
+
+.loghead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.log {
+  margin: 0;
+  padding: 12px 14px;
+  height: calc(100vh - 430px);
+  min-height: 180px;
+  overflow-y: auto;
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #b9c7d6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb {
+  background: #2a3644;
+  border-radius: 6px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-track { background: transparent; }
