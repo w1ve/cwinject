@@ -5,6 +5,7 @@
 [![Rust](https://img.shields.io/badge/Rust-stable-000000?logo=rust&logoColor=white)](https://www.rust-lang.org)
 [![Release](https://img.shields.io/github/v/release/w1ve/cwinject?include_prereleases&label=release)](https://github.com/w1ve/cwinject/releases)
 [![Downloads](https://img.shields.io/github/downloads/w1ve/cwinject/total)](https://github.com/w1ve/cwinject/releases)
+[![License](https://img.shields.io/github/license/w1ve/cwinject)](https://github.com/w1ve/cwinject/blob/main/LICENSE)
 
 A small Windows tray app that puts CW keying back on the CAT line while a
 Win4xxx program owns the radio.
@@ -90,4 +91,4 @@ path is not yet proven with every logger.
 
 ## License
 
-Not set yet. Contact W1VE before you redistribute this program.
+MIT. Copyright (c) 2026 Gerry Hull, W1VE. See [LICENSE](LICENSE).
