@@ -34,6 +34,7 @@
     return document.getElementById(id);
   };
   var ports = { radio: $("radio"), cat: $("cat"), key: $("key") };
+  var baud = $("baud");
   var running = false;
 
   function report(text) {
@@ -82,6 +83,11 @@
         fill(ports.radio, list, current.radio || saved[0]);
         fill(ports.cat, list, current.cat || saved[1]);
         fill(ports.key, list, current.key || saved[2]);
+        invoke("saved_baud")
+          .then(function (rate) {
+            if (baud && rate) baud.value = String(rate);
+          })
+          .catch(function () {});
 
         // Do not let two selectors hold the same port when another is free.
         var used = [ports.radio.value];
@@ -114,6 +120,7 @@
     ports.radio.disabled = on;
     ports.cat.disabled = on;
     ports.key.disabled = on;
+    if (baud) baud.disabled = on;
     var status = $("status");
     status.classList.toggle("running", on);
     if (!on) status.classList.remove("error");
@@ -123,7 +130,9 @@
       status.textContent =
         "Running: radio " +
         ports.radio.value +
-        " \u2194 " +
+        " at " +
+        (baud ? baud.value : "9600") +
+        " baud \u2194 " +
         ports.cat.value +
         "  key " +
         ports.key.value;
@@ -145,6 +154,7 @@
       radio: ports.radio.value,
       cat: ports.cat.value,
       key: ports.key.value,
+      radioBaud: Number(baud ? baud.value : 9600),
     })
       .then(function () {
         setRunning(true);
@@ -164,14 +174,30 @@
       });
   });
 
-  // ----------------------------------------------------------------- events
+  // ------------------------------------------------------------------- log poll
+  // The log lines come from the core with a short poll. Events need a permission
+  // file that this build does not carry, so a poll is the safe way.
 
-  listen("log", function (event) {
-    addLine(String(event.payload));
-  });
-  listen("state", function (event) {
-    setRunning(Boolean(event.payload));
-  });
+  var seen = 0;
+
+  function pollLog() {
+    if (invoke) {
+      invoke("log_since", { from: seen })
+        .then(function (page) {
+          if (page && page.lines && page.lines.length) {
+            for (var i = 0; i < page.lines.length; i++) addLine(page.lines[i]);
+            seen = page.start + page.lines.length;
+          } else if (page && typeof page.start === "number" && page.start > seen) {
+            seen = page.start;
+          }
+          if (page && page.start > 0 && seen < page.start) seen = page.start;
+        })
+        .catch(function () {});
+    }
+    setTimeout(pollLog, 400);
+  }
+
+  pollLog();
 
   window.addEventListener("error", function (e) {
     report("error: " + e.message);

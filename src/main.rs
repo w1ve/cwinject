@@ -5,6 +5,7 @@
 
 mod serial;
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use tauri::image::Image;
@@ -40,9 +41,37 @@ fn emit_state(running: bool) {
     }
 }
 
+/// The log lines kept in memory. The window asks for the lines it has not seen
+/// yet, so the log does not depend on the event system.
+const LOG_KEEP: usize = 2000;
+
+struct LogBuf {
+    /// Number of the first line in `lines`.
+    base: u64,
+    lines: VecDeque<String>,
+}
+
+impl LogBuf {
+    fn push(&mut self, text: String) {
+        self.lines.push_back(text);
+        while self.lines.len() > LOG_KEEP {
+            self.lines.pop_front();
+            self.base += 1;
+        }
+    }
+}
+
 struct Link {
     engine: Mutex<Option<serial::Engine>>,
     log: serial::LogFn,
+    buf: Arc<Mutex<LogBuf>>,
+}
+
+#[derive(serde::Serialize)]
+struct LogPage {
+    /// Number of the first line in `lines`. Lines before it are gone.
+    start: u64,
+    lines: Vec<String>,
 }
 
 #[tauri::command]
@@ -57,6 +86,30 @@ fn saved_ports() -> Vec<String> {
         .iter()
         .map(|p| p.clone().unwrap_or_default())
         .collect()
+}
+
+#[tauri::command]
+fn log_since(link: tauri::State<Link>, from: u64) -> LogPage {
+    let buf = match link.buf.lock() {
+        Ok(b) => b,
+        Err(_) => {
+            return LogPage {
+                start: 0,
+                lines: Vec::new(),
+            }
+        }
+    };
+    let first = from.max(buf.base);
+    let skip = (first - buf.base) as usize;
+    LogPage {
+        start: first,
+        lines: buf.lines.iter().skip(skip).cloned().collect(),
+    }
+}
+
+#[tauri::command]
+fn saved_baud() -> u32 {
+    serial::load_baud()
 }
 
 #[tauri::command]
@@ -78,6 +131,7 @@ fn start(
     radio: String,
     cat: String,
     key: String,
+    radio_baud: Option<u32>,
 ) -> Result<(), String> {
     let mut slot = link
         .engine
@@ -93,8 +147,16 @@ fn start(
         return Err("The three ports must be different.".to_string());
     }
 
-    serial::save_settings(&[Some(radio.clone()), Some(cat.clone()), Some(key.clone())]);
-    match serial::start(&radio, &cat, &key, link.log.clone()) {
+    let baud = radio_baud.unwrap_or(115200);
+    if !(300..=921_600).contains(&baud) {
+        return Err(format!("{} is not a valid speed.", baud));
+    }
+
+    serial::save_settings(
+        &[Some(radio.clone()), Some(cat.clone()), Some(key.clone())],
+        baud,
+    );
+    match serial::start(&radio, &cat, &key, baud, link.log.clone()) {
         Ok(engine) => {
             *slot = Some(engine);
             emit_state(true);
@@ -163,14 +225,38 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 
 fn main() {
     trace("main start");
+    // One copy only. A second start shows the window of the first and exits.
+    if !serial::take_single_instance("CW-Inject-by-W1VE") {
+        trace("second copy: show the first window and exit");
+        if !serial::restore_window("CW Inject by W1VE") {
+            trace("first copy has no window to show");
+        }
+        return;
+    }
+
     let result = tauri::Builder::default()
-        .manage(Link {
-            engine: Mutex::new(None),
-            log: Arc::new(|text: String| emit_log(text)),
+        .manage({
+            let buf = Arc::new(Mutex::new(LogBuf {
+                base: 0,
+                lines: VecDeque::new(),
+            }));
+            let sink_buf = buf.clone();
+            Link {
+                engine: Mutex::new(None),
+                log: Arc::new(move |text: String| {
+                    if let Ok(mut b) = sink_buf.lock() {
+                        b.push(text.clone());
+                    }
+                    emit_log(text);
+                }),
+                buf,
+            }
         })
         .invoke_handler(tauri::generate_handler![
             list_ports,
             saved_ports,
+            saved_baud,
+            log_since,
             js_report,
             is_running,
             start,

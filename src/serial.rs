@@ -164,12 +164,16 @@ extern "system" {
     ) -> i32;
     fn RegCloseKey(key: HKEY) -> i32;
     fn GetLocalTime(t: *mut SystemTime);
+    fn CreateMutexW(attrs: *mut c_void, owner: i32, name: *const u16) -> HANDLE;
 }
 
 #[link(name = "user32")]
 extern "system" {
     fn GetDC(hwnd: *mut c_void) -> HDC;
     fn ReleaseDC(hwnd: *mut c_void, dc: HDC) -> i32;
+    fn FindWindowW(class: *const u16, title: *const u16) -> *mut c_void;
+    fn ShowWindow(hwnd: *mut c_void, cmd: i32) -> i32;
+    fn SetForegroundWindow(hwnd: *mut c_void) -> i32;
 }
 
 #[link(name = "gdi32")]
@@ -317,7 +321,7 @@ pub fn list_ports() -> Vec<String> {
     ports
 }
 
-unsafe fn open_port(name: &str, dtr: u32, rts: u32) -> Result<Port, String> {
+unsafe fn open_port(name: &str, dtr: u32, rts: u32, baud: u32) -> Result<Port, String> {
     let path = wide(&format!("\\\\.\\{}", name));
     let handle = CreateFileW(
         path.as_ptr(),
@@ -337,7 +341,7 @@ unsafe fn open_port(name: &str, dtr: u32, rts: u32) -> Result<Port, String> {
     }
 
     let mut dcb: Dcb = zeroed();
-    let def = wide("115200,n,8,1");
+    let def = wide(&format!("{},n,8,1", baud));
     if BuildCommDCBW(def.as_ptr(), &mut dcb) == 0 {
         let e = GetLastError();
         CloseHandle(handle);
@@ -557,10 +561,17 @@ fn spawn_key(log: LogFn, stop: Arc<AtomicBool>, key: Port, radio: Port) -> JoinH
     })
 }
 
-pub fn start(radio: &str, cat: &str, key: &str, log: LogFn) -> Result<Engine, String> {
+pub fn start(
+    radio: &str,
+    cat: &str,
+    key: &str,
+    radio_baud: u32,
+    log: LogFn,
+) -> Result<Engine, String> {
     unsafe {
-        // Radio port: we drive DTR and RTS ourselves.
-        let radio_port = match open_port(radio, DTR_ENABLE, RTS_ENABLE) {
+        // Radio port: we drive DTR and RTS ourselves. The speed must match the
+        // radio, because this port goes to the radio, not to a virtual pair.
+        let radio_port = match open_port(radio, DTR_ENABLE, RTS_ENABLE, radio_baud) {
             Ok(p) => p,
             Err(e) => {
                 say(&log, &e);
@@ -569,11 +580,14 @@ pub fn start(radio: &str, cat: &str, key: &str, log: LogFn) -> Result<Engine, St
         };
         say(
             &log,
-            &format!("{} opened (DTR/RTS under app control)", radio),
+            &format!(
+                "{} opened at {} baud (DTR/RTS under app control)",
+                radio, radio_baud
+            ),
         );
 
         // CAT app port: no handshake at all.
-        let cat_port = match open_port(cat, DTR_DISABLE, RTS_DISABLE) {
+        let cat_port = match open_port(cat, DTR_DISABLE, RTS_DISABLE, CAT_BAUD) {
             Ok(p) => p,
             Err(e) => {
                 CloseHandle(radio_port.0);
@@ -584,7 +598,7 @@ pub fn start(radio: &str, cat: &str, key: &str, log: LogFn) -> Result<Engine, St
         say(&log, &format!("{} opened", cat));
 
         // Key port: read only. Our own DTR/RTS stay inactive.
-        let key_port = match open_port(key, DTR_DISABLE, RTS_DISABLE) {
+        let key_port = match open_port(key, DTR_DISABLE, RTS_DISABLE, CAT_BAUD) {
             Ok(p) => p,
             Err(e) => {
                 CloseHandle(radio_port.0);
@@ -692,8 +706,35 @@ pub fn load_settings() -> [Option<String>; 3] {
     saved
 }
 
-/// Write the three ports. The folder is created when it is missing.
-pub fn save_settings(selected: &[Option<String>; 3]) {
+/// The speed used on the two virtual ports. A virtual pair passes the bytes
+/// as they are, so this number only has to be a value the driver accepts.
+const CAT_BAUD: u32 = 115200;
+
+/// The radio speed saved last time.
+pub fn load_baud() -> u32 {
+    let path = match settings_path() {
+        Some(p) => p,
+        None => return 115200,
+    };
+    let text = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(_) => return 115200,
+    };
+    for line in text.lines() {
+        if let Some(rest) = line.trim().strip_prefix("radio_baud=") {
+            if let Ok(baud) = rest.trim().parse::<u32>() {
+                if baud >= 300 && baud <= 921600 {
+                    return baud;
+                }
+            }
+        }
+    }
+    115200
+}
+
+/// Write the three ports and the radio speed. The folder is created when it is
+/// missing.
+pub fn save_settings(selected: &[Option<String>; 3], radio_baud: u32) {
     let path = match settings_path() {
         Some(p) => p,
         None => return,
@@ -707,7 +748,46 @@ pub fn save_settings(selected: &[Option<String>; 3]) {
             text.push_str(&format!("{}={}\r\n", key, name));
         }
     }
+    text.push_str(&format!("radio_baud={}\r\n", radio_baud));
     let _ = std::fs::write(&path, text);
+}
+
+// ----------------------------------------------------------- one instance
+
+const ERROR_ALREADY_EXISTS: u32 = 183;
+const SW_SHOW: i32 = 5;
+const SW_RESTORE: i32 = 9;
+
+/// Take a named mutex, so that only one copy of the app runs. Returns false
+/// when another copy already holds the name.
+pub fn take_single_instance(name: &str) -> bool {
+    unsafe {
+        let wide_name = wide(name);
+        let handle = CreateMutexW(null_mut(), 0, wide_name.as_ptr());
+        let err = GetLastError();
+        if handle.is_null() {
+            // Without a mutex we cannot tell. Do not stop the app.
+            return true;
+        }
+        // The handle stays open for the life of the process, so the name stays
+        // taken until the app exits. Windows closes it at exit.
+        err != ERROR_ALREADY_EXISTS
+    }
+}
+
+/// Show the window of the copy that is already running, and put it in front.
+pub fn restore_window(title: &str) -> bool {
+    unsafe {
+        let wide_title = wide(title);
+        let hwnd = FindWindowW(std::ptr::null(), wide_title.as_ptr());
+        if hwnd.is_null() {
+            return false;
+        }
+        ShowWindow(hwnd, SW_SHOW);
+        ShowWindow(hwnd, SW_RESTORE);
+        SetForegroundWindow(hwnd);
+        true
+    }
 }
 
 // ---------------------------------------------------------------------- icon

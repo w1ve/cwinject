@@ -59,6 +59,9 @@ The CW key port carries no data. It carries DTR/RTS only.
 5. Close the window to hide it to the tray. Use the tray menu to show it again
    or to **Exit**.
 
+Only one copy runs at a time. If you start the exe again, it shows the window of
+that copy and exits, so you cannot start two relays on the same ports.
+
 The app keeps the settings in `%APPDATA%\cw-inject\settings.txt`.
 
 ## Build from source
