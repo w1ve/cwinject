@@ -8,7 +8,7 @@
   <body>
     <header class="topbar">
       <div class="brand">
-        <span class="logo">CW</span>
+        <span class="logo" id="brandlogo">CW</span>
         <span class="brandname">CW Inject <span class="by">by W1VE</span></span>
       </div>
       <nav class="tabs" role="tablist">
@@ -196,6 +196,19 @@
         });
       })();
     </script>
+    <div id="about" class="modal" hidden>
+      <div class="aboutcard" role="dialog" aria-modal="true" aria-labelledby="aboutversion">
+        <div class="logo big">CW</div>
+        <p class="aboutline strong">CW Inject Version <span id="aboutversion">1.0.0</span> BETA</p>
+        <p class="aboutline">Copyright &#169; 2026 by Downeast Skunkworks</p>
+        <p class="aboutline">Gerry Hull, W1VE</p>
+        <p class="aboutline">MIT License</p>
+        <p class="aboutline">Github: <a class="link" href="https://github.com/w1ve/cwinject">https://github.com/w1ve/cwinject</a></p>
+        <p class="aboutline">Send Feedback to <a class="link" href="mailto:gerry@w1ve.com">gerry@w1ve.com</a></p>
+        <button id="aboutclose" class="btn">Close</button>
+      </div>
+    </div>
+
     <script src="app.js"></script>
   </body>
 </html>

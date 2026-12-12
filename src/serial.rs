@@ -194,6 +194,18 @@ extern "system" {
     fn SetThreadPriority(h: HANDLE, p: i32) -> i32;
 }
 
+#[link(name = "shell32")]
+extern "system" {
+    fn ShellExecuteW(
+        hwnd: *mut c_void,
+        op: *const u16,
+        file: *const u16,
+        params: *const u16,
+        dir: *const u16,
+        show: i32,
+    ) -> *mut c_void;
+}
+
 #[link(name = "winmm")]
 extern "system" {
     /// Raise the timer rate to 1 ms. Windows sleeps in 15.6 ms steps by default.
@@ -286,6 +298,9 @@ pub fn timestamp() -> String {
 
 /// A log sink. The app sends each line to the log box in the window.
 pub type LogFn = Arc<dyn Fn(String) + Send + Sync>;
+
+/// Called with true when the key is made, and with false when it is released.
+pub type KeyFn = Arc<dyn Fn(bool) + Send + Sync>;
 
 fn say(log: &LogFn, text: &str) {
     log(format!("[{}] {}", timestamp(), text));
@@ -561,7 +576,13 @@ fn spawn_relay(
 /// The thread does not poll. It blocks in WaitCommEvent until Windows reports
 /// a change on CTS or DSR, so an edge reaches the radio at once. A poll would
 /// add the timer step (15.6 ms by default) to every dot and dash.
-fn spawn_key(log: LogFn, stop: Arc<AtomicBool>, key: Port, radio: Port) -> JoinHandle<()> {
+fn spawn_key(
+    log: LogFn,
+    stop: Arc<AtomicBool>,
+    key: Port,
+    radio: Port,
+    key_state: Option<KeyFn>,
+) -> JoinHandle<()> {
     thread::spawn(move || unsafe {
         let (key, radio) = (key, radio);
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
@@ -637,6 +658,7 @@ fn spawn_key(log: LogFn, stop: Arc<AtomicBool>, key: Port, radio: Port) -> JoinH
             }
             if copy_key_state(&log, key, radio, &mut last, &mut last_edge) {
                 edges += 1;
+                report_key(&key_state, last);
             }
         }
 
@@ -644,6 +666,7 @@ fn spawn_key(log: LogFn, stop: Arc<AtomicBool>, key: Port, radio: Port) -> JoinH
             while !stop.load(Ordering::SeqCst) {
                 if copy_key_state(&log, key, radio, &mut last, &mut last_edge) {
                     edges += 1;
+                    report_key(&key_state, last);
                 }
                 thread::sleep(Duration::from_millis(1));
             }
@@ -651,11 +674,19 @@ fn spawn_key(log: LogFn, stop: Arc<AtomicBool>, key: Port, radio: Port) -> JoinH
 
         EscapeCommFunction(radio.0, CLRDTR);
         EscapeCommFunction(radio.0, CLRRTS);
+        report_key(&key_state, Some((false, false)));
         say(
             &log,
             &format!("KEY: monitor stopped after {} edges, radio DTR/RTS released", edges),
         );
     })
+}
+
+/// Tell the window when the key is made (DTR or RTS high) or released.
+fn report_key(key_state: &Option<KeyFn>, state: Option<(bool, bool)>) {
+    if let (Some(cb), Some((dtr, rts))) = (key_state, state) {
+        cb(dtr || rts);
+    }
 }
 
 /// Read the key lines and put them on the radio. Returns true on a new edge.
@@ -700,6 +731,7 @@ pub fn start(
     key: &str,
     radio_baud: u32,
     log: LogFn,
+    key_state: Option<KeyFn>,
 ) -> Result<Engine, String> {
     unsafe {
         // 1 ms timer steps: sleeps and driver waits become sharp. The 15.6 ms
@@ -793,7 +825,13 @@ pub fn start(
             radio_port,
             "CAT app->Radio",
         ));
-        threads.push(spawn_key(log.clone(), stop.clone(), key_port, radio_port));
+        threads.push(spawn_key(
+            log.clone(),
+            stop.clone(),
+            key_port,
+            radio_port,
+            key_state,
+        ));
 
         say(&log, "Link started");
         Ok(Engine {
@@ -896,6 +934,23 @@ pub fn save_settings(selected: &[Option<String>; 3], radio_baud: u32) {
     let _ = std::fs::write(&path, text);
 }
 
+/// Open a web or mail link in the program Windows uses for it.
+pub fn open_link(url: &str) -> bool {
+    unsafe {
+        let op = wide("open");
+        let target = wide(url);
+        let r = ShellExecuteW(
+            null_mut(),
+            op.as_ptr(),
+            target.as_ptr(),
+            null(),
+            null(),
+            5, // SW_SHOW
+        );
+        (r as isize) > 32
+    }
+}
+
 // ----------------------------------------------------------- one instance
 
 const ERROR_ALREADY_EXISTS: u32 = 183;
@@ -937,7 +992,8 @@ pub fn restore_window(title: &str) -> bool {
 // ---------------------------------------------------------------------- icon
 
 /// Blue square with white "CW", drawn at run time, as RGBA bytes.
-pub fn make_cw_rgba(size: u32) -> Vec<u8> {
+/// The square is red while the key is down.
+pub fn make_cw_rgba(size: u32, keyed: bool) -> Vec<u8> {
     let size = size as i32;
     let mut out = vec![0u8; (size * size * 4) as usize];
     unsafe {
@@ -964,10 +1020,11 @@ pub fn make_cw_rgba(size: u32) -> Vec<u8> {
         }
 
         let old_bitmap = SelectObject(mem, color as HGDIOBJ);
-        // 0x0B57D0 blue, stored as 0xAARRGGBB in a little-endian u32.
+        // Stored as 0xAARRGGBB in a little-endian u32: 0B57D0 blue, E53935 red.
+        let fill: u32 = if keyed { 0xFFE5_3935 } else { 0xFF0B_57D0 };
         let px = bits as *mut u32;
         for i in 0..(size * size) as isize {
-            *px.offset(i) = 0xFF0B_57D0;
+            *px.offset(i) = fill;
         }
 
         let face = wide("Arial Black");

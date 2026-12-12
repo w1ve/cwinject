@@ -213,6 +213,87 @@
       .catch(function () {});
   });
 
+  // ------------------------------------------- key light, About, File menu
+  // The logo at the top left copies the tray icon: red while the key is down.
+
+  var logo = $("brandlogo");
+  var keyed = false;
+
+  function pollKey() {
+    if (!invoke || !running) {
+      if (keyed) {
+        keyed = false;
+        if (logo) logo.classList.remove("keyed");
+      }
+      setTimeout(pollKey, 120);
+      return;
+    }
+    invoke("key_state")
+      .then(function (down) {
+        if (down !== keyed) {
+          keyed = down;
+          if (logo) logo.classList.toggle("keyed", down);
+        }
+      })
+      .catch(function () {})
+      .then(function () {
+        setTimeout(pollKey, 20);
+      });
+  }
+
+  function showAbout() {
+    var box = $("about");
+    if (!box) return;
+    if (invoke) {
+      invoke("app_version")
+        .then(function (v) {
+          if (v) $("aboutversion").textContent = v;
+        })
+        .catch(function () {});
+    }
+    box.hidden = false;
+  }
+
+  function hideAbout() {
+    var box = $("about");
+    if (box) box.hidden = true;
+  }
+
+  $("aboutclose").addEventListener("click", hideAbout);
+  $("about").addEventListener("click", function (e) {
+    if (e.target === $("about")) hideAbout();
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") hideAbout();
+  });
+  Array.prototype.forEach.call(
+    document.querySelectorAll("#about .link"),
+    function (a) {
+      a.addEventListener("click", function (e) {
+        e.preventDefault();
+        if (invoke) {
+          invoke("open_url", { url: a.getAttribute("href") }).catch(function () {});
+        }
+      });
+    }
+  );
+
+  // File > About asks the window to show the dialog. The window has no event
+  // permission, so it asks the core again on a short poll.
+  function pollMenu() {
+    if (invoke) {
+      invoke("take_menu_action")
+        .then(function (action) {
+          if (action === "about") showAbout();
+        })
+        .catch(function () {});
+    }
+    setTimeout(pollMenu, 250);
+  }
+
+  pollKey();
+  pollMenu();
+
   (function boot() {
     if (!invoke) {
       setRunning(false, "No link to the app core");

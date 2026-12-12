@@ -62,6 +62,16 @@ body {
   letter-spacing: 0.5px;
 }
 
+.logo.keyed { background: #e53935; }
+
+.logo.big {
+  width: 68px;
+  height: 68px;
+  border-radius: 16px;
+  font-size: 30px;
+  margin: 0 auto 18px;
+}
+
 .brandname {
   font-weight: 600;
   letter-spacing: 0.2px;
@@ -316,6 +326,52 @@ select:focus, button:focus-visible {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* ------------------------------------------------------------ about dialog */
+
+.modal {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(4, 8, 12, 0.62);
+  z-index: 10;
+}
+
+.modal[hidden] { display: none; }
+
+.aboutcard {
+  min-width: 460px;
+  max-width: 560px;
+  padding: 28px 32px 24px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  text-align: center;
+}
+
+.aboutline {
+  margin: 0 0 8px;
+  line-height: 1.5;
+  color: #cdd8e5;
+}
+
+.aboutline.strong {
+  color: var(--text);
+  font-weight: 600;
+  font-size: 16px;
+}
+
+.aboutcard .btn { margin-top: 16px; }
+
+.link {
+  color: var(--blue);
+  text-decoration: none;
+}
+
+.link:hover { text-decoration: underline; }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb {
