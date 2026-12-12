@@ -62,6 +62,25 @@ The CW key port carries no data. It carries DTR/RTS only.
 Only one copy runs at a time. If you start the exe again, it shows the window of
 that copy and exits, so you cannot start two relays on the same ports.
 
+## File menu
+
+The window has a small **File** menu:
+
+- **About CW Inject** shows the version, the author, the MIT licence, the GitHub
+  link and a feedback mail address. The links open in your browser and mail
+  program.
+- **Exit** closes the ports, stops the worker threads, removes the tray icon and
+  ends the program. The **Exit** item in the tray menu does the same.
+
+## The blue CW icon
+
+The program carries a blue square with a white **CW**. Windows shows it on the
+file, in the taskbar and in the tray. When your key line goes down, the tray
+icon and the **CW** logo in the window turn red. They go blue again when the key
+line is released.
+
+The exe and the tray icon use the same drawing, so they always look the same.
+
 The app keeps the settings in `%APPDATA%\cw-inject\settings.txt`.
 
 ## Build from source
@@ -84,7 +103,8 @@ Layout of the source:
 | `src/main.rs` | Tauri shell: window, tray, commands |
 | `src/serial.rs` | Win32 serial code, relay threads, settings |
 | `ui/` | The two tabs, the diagram, the log |
-| `build.rs` | Embeds the Windows manifest (common controls, DPI) |
+| `build.rs` | Embeds the Windows manifest (common controls, DPI) and the icon |
+| `icons/icon.ico` | The blue CW icon of the exe and the taskbar |
 | `backup/` | Earlier Win32 version, kept for reference |
 
 ## Status
