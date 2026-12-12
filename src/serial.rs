@@ -39,6 +39,15 @@ const CLRRTS: u32 = 4;
 const SETDTR: u32 = 5;
 const CLRDTR: u32 = 6;
 
+const FILE_FLAG_OVERLAPPED: u32 = 0x4000_0000;
+const EV_CTS: u32 = 0x0008;
+const EV_DSR: u32 = 0x0010;
+const ERROR_IO_PENDING: u32 = 997;
+const ERROR_OPERATION_ABORTED: u32 = 995;
+const WAIT_TIMEOUT: u32 = 258;
+const THREAD_PRIORITY_TIME_CRITICAL: i32 = 15;
+const KEY_WAIT_MS: u32 = 200;
+
 const DTR_DISABLE: u32 = 0;
 const DTR_ENABLE: u32 = 1;
 const RTS_DISABLE: u32 = 0;
@@ -69,6 +78,15 @@ struct Dcb {
     eof_char: u8,
     evt_char: u8,
     ev_flags: u16,
+}
+
+#[repr(C)]
+struct Overlapped {
+    internal: usize,
+    internal_high: usize,
+    offset: u32,
+    offset_high: u32,
+    event: HANDLE,
 }
 
 #[repr(C)]
@@ -165,6 +183,21 @@ extern "system" {
     fn RegCloseKey(key: HKEY) -> i32;
     fn GetLocalTime(t: *mut SystemTime);
     fn CreateMutexW(attrs: *mut c_void, owner: i32, name: *const u16) -> HANDLE;
+    fn SetCommMask(f: HANDLE, mask: u32) -> i32;
+    fn WaitCommEvent(f: HANDLE, mask: *mut u32, ov: *mut Overlapped) -> i32;
+    fn GetOverlappedResult(f: HANDLE, ov: *mut Overlapped, done: *mut u32, wait: i32) -> i32;
+    fn CreateEventW(attrs: *mut c_void, manual: i32, initial: i32, name: *const u16) -> HANDLE;
+    fn ResetEvent(h: HANDLE) -> i32;
+    fn CancelIoEx(f: HANDLE, ov: *mut Overlapped) -> i32;
+    fn WaitForSingleObject(h: HANDLE, ms: u32) -> u32;
+    fn GetCurrentThread() -> HANDLE;
+    fn SetThreadPriority(h: HANDLE, p: i32) -> i32;
+}
+
+#[link(name = "winmm")]
+extern "system" {
+    /// Raise the timer rate to 1 ms. Windows sleeps in 15.6 ms steps by default.
+    fn timeBeginPeriod(period: u32) -> u32;
 }
 
 #[link(name = "user32")]
@@ -322,6 +355,16 @@ pub fn list_ports() -> Vec<String> {
 }
 
 unsafe fn open_port(name: &str, dtr: u32, rts: u32, baud: u32) -> Result<Port, String> {
+    open_port_flags(name, dtr, rts, baud, 0)
+}
+
+unsafe fn open_port_flags(
+    name: &str,
+    dtr: u32,
+    rts: u32,
+    baud: u32,
+    file_flags: u32,
+) -> Result<Port, String> {
     let path = wide(&format!("\\\\.\\{}", name));
     let handle = CreateFileW(
         path.as_ptr(),
@@ -329,7 +372,7 @@ unsafe fn open_port(name: &str, dtr: u32, rts: u32, baud: u32) -> Result<Port, S
         0,
         null_mut(),
         OPEN_EXISTING,
-        0,
+        file_flags,
         null_mut(),
     );
     if handle == null_mut() || handle == (-1isize) as HANDLE {
@@ -512,53 +555,143 @@ fn spawn_relay(
     })
 }
 
-/// Poll the peer's DTR/RTS on the key port and copy it to the radio port.
+/// Copy the peer's DTR/RTS from the key port to the radio port.
 /// On the key port the peer's RTS shows as CTS and its DTR shows as DSR.
+///
+/// The thread does not poll. It blocks in WaitCommEvent until Windows reports
+/// a change on CTS or DSR, so an edge reaches the radio at once. A poll would
+/// add the timer step (15.6 ms by default) to every dot and dash.
 fn spawn_key(log: LogFn, stop: Arc<AtomicBool>, key: Port, radio: Port) -> JoinHandle<()> {
     thread::spawn(move || unsafe {
         let (key, radio) = (key, radio);
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+
         let mut last: Option<(bool, bool)> = None;
-        let mut last_err = u32::MAX;
-        let mut events: u32 = 0;
-        let mut events_at = Instant::now();
-        while !stop.load(Ordering::SeqCst) {
-            let mut status = 0u32;
-            if GetCommModemStatus(key.0, &mut status) != 0 {
-                let dtr = status & MS_DSR_ON != 0;
-                let rts = status & MS_CTS_ON != 0;
-                if last != Some((dtr, rts)) {
-                    EscapeCommFunction(radio.0, if dtr { SETDTR } else { CLRDTR });
-                    EscapeCommFunction(radio.0, if rts { SETRTS } else { CLRRTS });
-                    events += 1;
-                    say(
-                        &log,
-                        &format!(
-                            "KEY DTR={} RTS={} -> radio DTR={} RTS={}",
-                            dtr as u8, rts as u8, dtr as u8, rts as u8
-                        ),
-                    );
-                    last = Some((dtr, rts));
-                }
-            } else {
+        let mut last_edge = Instant::now();
+        let mut edges: u32 = 0;
+
+        // Copy the state that the lines have now, before the first element.
+        copy_key_state(&log, key, radio, &mut last, &mut last_edge);
+
+        // Watch the lines. If that fails, fall back to a check every 1 ms,
+        // which the 1 ms timer makes nearly as sharp.
+        let evt = CreateEventW(null_mut(), 1, 0, null());
+        let mut watching = if evt.is_null() {
+            say(
+                &log,
+                &format!(
+                    "KEY: cannot make an event, checking every 1 ms instead: {}",
+                    err_text(GetLastError())
+                ),
+            );
+            false
+        } else if SetCommMask(key.0, EV_CTS | EV_DSR) == 0 {
+            say(
+                &log,
+                &format!(
+                    "KEY: cannot watch the key lines, checking every 1 ms instead: {}",
+                    err_text(GetLastError())
+                ),
+            );
+            false
+        } else {
+            true
+        };
+
+        while watching && !stop.load(Ordering::SeqCst) {
+            let mut mask = 0u32;
+            let mut ov: Overlapped = zeroed();
+            ov.event = evt;
+            ResetEvent(evt);
+            let mut done = 0u32;
+            if WaitCommEvent(key.0, &mut mask, &mut ov) == 0 {
                 let e = GetLastError();
-                if e != last_err {
-                    say(&log, &format!("key port status failed: {}", err_text(e)));
-                    last_err = e;
+                if e == ERROR_IO_PENDING {
+                    if WaitForSingleObject(evt, KEY_WAIT_MS) == WAIT_TIMEOUT {
+                        // Stop waiting for this edge, so that Stop is not held up.
+                        CancelIoEx(key.0, &mut ov);
+                        if WaitForSingleObject(evt, 1000) == WAIT_TIMEOUT {
+                            say(
+                                &log,
+                                "KEY: the line watch did not stop, checking every 1 ms instead",
+                            );
+                            watching = false;
+                            break;
+                        }
+                        GetOverlappedResult(key.0, &mut ov, &mut done, 0);
+                        continue;
+                    }
+                    if GetOverlappedResult(key.0, &mut ov, &mut done, 0) == 0 {
+                        continue;
+                    }
+                } else if e != ERROR_OPERATION_ABORTED {
+                    say(&log, &format!("KEY: watch failed: {}", err_text(e)));
+                    thread::sleep(Duration::from_millis(20));
+                    continue;
+                } else {
+                    continue;
                 }
             }
-            if events_at.elapsed() >= Duration::from_secs(5) {
-                if events > 0 {
-                    say(&log, &format!("KEY: {} edges in the last 5 s", events));
-                }
-                events = 0;
-                events_at = Instant::now();
+            if stop.load(Ordering::SeqCst) {
+                break;
             }
-            thread::sleep(Duration::from_millis(3));
+            if copy_key_state(&log, key, radio, &mut last, &mut last_edge) {
+                edges += 1;
+            }
         }
+
+        if !watching {
+            while !stop.load(Ordering::SeqCst) {
+                if copy_key_state(&log, key, radio, &mut last, &mut last_edge) {
+                    edges += 1;
+                }
+                thread::sleep(Duration::from_millis(1));
+            }
+        }
+
         EscapeCommFunction(radio.0, CLRDTR);
         EscapeCommFunction(radio.0, CLRRTS);
-        say(&log, "KEY: monitor stopped, radio DTR/RTS released");
+        say(
+            &log,
+            &format!("KEY: monitor stopped after {} edges, radio DTR/RTS released", edges),
+        );
     })
+}
+
+/// Read the key lines and put them on the radio. Returns true on a new edge.
+unsafe fn copy_key_state(
+    log: &LogFn,
+    key: Port,
+    radio: Port,
+    last: &mut Option<(bool, bool)>,
+    last_edge: &mut Instant,
+) -> bool {
+    let mut status = 0u32;
+    if GetCommModemStatus(key.0, &mut status) == 0 {
+        let e = GetLastError();
+        say(log, &format!("key port status failed: {}", err_text(e)));
+        return false;
+    }
+    let dtr = status & MS_DSR_ON != 0;
+    let rts = status & MS_CTS_ON != 0;
+    if *last == Some((dtr, rts)) {
+        return false;
+    }
+    EscapeCommFunction(radio.0, if dtr { SETDTR } else { CLRDTR });
+    EscapeCommFunction(radio.0, if rts { SETRTS } else { CLRRTS });
+    let gap = last_edge.elapsed();
+    *last_edge = Instant::now();
+    say(
+        log,
+        &format!(
+            "KEY DTR={} RTS={} (+{:.1} ms)",
+            dtr as u8,
+            rts as u8,
+            gap.as_secs_f64() * 1000.0
+        ),
+    );
+    *last = Some((dtr, rts));
+    true
 }
 
 pub fn start(
@@ -569,6 +702,10 @@ pub fn start(
     log: LogFn,
 ) -> Result<Engine, String> {
     unsafe {
+        // 1 ms timer steps: sleeps and driver waits become sharp. The 15.6 ms
+        // default would add its length to every key edge.
+        timeBeginPeriod(1);
+
         // Radio port: we drive DTR and RTS ourselves. The speed must match the
         // radio, because this port goes to the radio, not to a virtual pair.
         let radio_port = match open_port(radio, DTR_ENABLE, RTS_ENABLE, radio_baud) {
@@ -597,8 +734,15 @@ pub fn start(
         };
         say(&log, &format!("{} opened", cat));
 
-        // Key port: read only. Our own DTR/RTS stay inactive.
-        let key_port = match open_port(key, DTR_DISABLE, RTS_DISABLE, CAT_BAUD) {
+        // Key port: read only. Our own DTR/RTS stay inactive. Overlapped, so
+        // that the thread can wait on a line change instead of polling.
+        let key_port = match open_port_flags(
+            key,
+            DTR_DISABLE,
+            RTS_DISABLE,
+            CAT_BAUD,
+            FILE_FLAG_OVERLAPPED,
+        ) {
             Ok(p) => p,
             Err(e) => {
                 CloseHandle(radio_port.0);
